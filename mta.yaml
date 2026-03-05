@@ -1,0 +1,135 @@
+_schema-version: 3.3.0
+ID: connect-save
+description: A simple CAP project.
+version: 1.0.0
+modules:
+- name: connect-save-srv
+  type: nodejs
+  path: gen/srv
+  requires:
+  - name: connect-save-auth
+  - name: connect-save-db
+  - name: connect-save-destination-service
+  provides:
+  - name: srv-api
+    properties:
+      srv-url: ${default-url}
+  parameters:
+    buildpack: nodejs_buildpack
+    instances: 1
+  build-parameters:
+    builder: npm-ci
+- name: connect-save-destination-content
+  type: com.sap.application.content
+  requires:
+  - name: connect-save-destination-service
+    parameters:
+      content-target: true
+  - name: connect-save_html_repo_host
+    parameters:
+      service-key:
+        name: connect-save_html_repo_host-key
+  - name: connect-save-auth
+    parameters:
+      service-key:
+        name: connect-save-auth-key
+  parameters:
+    content:
+      instance:
+        destinations:
+        - Name: connect-save_html_repo_host
+          ServiceInstanceName: connect-save-html5-app-host-service
+          ServiceKeyName: connect-save_html_repo_host-key
+          sap.cloud.service: connectnsave
+        - Authentication: OAuth2UserTokenExchange
+          Name: connectnsave_connect_save_auth
+          ServiceInstanceName: connect-save-auth
+          ServiceKeyName: connect-save-auth-key
+          sap.cloud.service: connectnsave
+        existing_destinations_policy: ignore
+  build-parameters:
+    no-source: true
+- name: connect-save-db-deployer
+  type: hdb
+  path: gen/db
+  requires:
+  - name: connect-save-db
+  parameters:
+    buildpack: nodejs_buildpack
+resources:
+- name: connect-save-auth
+  type: org.cloudfoundry.managed-service
+  parameters:
+    config:
+      oauth2-configuration:
+        credential-types:
+        - binding-secret
+        - x509
+      role-collections:
+      - description: generated
+        name: Viewer (connect-save ${org}-${space})
+        role-template-references:
+        - $XSAPPNAME.Viewer
+      - description: generated
+        name: Admin (connect-save ${org}-${space})
+        role-template-references:
+        - $XSAPPNAME.Admin
+      tenant-mode: dedicated
+      xsappname: connect-save-${org}-${space}
+    path: ./xs-security.json
+    service: xsuaa
+    service-plan: application
+
+
+
+- name: connect-save_html_repo_host
+  type: org.cloudfoundry.managed-service
+  parameters:
+    service: html5-apps-repo
+    service-name: connect-save-html5-app-host-service
+    service-plan: app-host
+
+
+- name: connect-save-db
+  type: com.sap.xs.hdi-container
+  parameters:
+    service: hana
+    service-plan: hdi-shared
+
+- name: connect-save-destination-service
+  type: org.cloudfoundry.managed-service
+  parameters:
+    HTML5Runtime_enabled: true
+    config: null
+    existing_destinations_policy: update
+    init_data:
+      instance:
+        destinations:
+        - Authentication: NoAuthentication
+          HTML5.DynamicDestination: true
+          HTML5.ForwardAuthToken: true
+          Name: consavedest
+          ProxyType: Internet
+          Type: HTTP
+          URL: ~{srv-api/srv-url}
+        - Authentication: NoAuthentication
+          Name: ui5
+          ProxyType: Internet
+          Type: HTTP
+          URL: https://ui5.sap.com
+    service: destination
+    service-plan: lite
+    version: 1.0.0
+  requires:
+  - name: srv-api
+
+parameters:
+  deploy_mode: html5-repo
+  enable-parallel-deployments: true
+build-parameters:
+  before-all:
+  - builder: custom
+    commands:
+    - npm ci
+    - npx cds build --production
+    
